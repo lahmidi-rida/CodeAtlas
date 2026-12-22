@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.exe
+forge
+forge_gpu
+my-papers/
+private-report/
+node_modules/

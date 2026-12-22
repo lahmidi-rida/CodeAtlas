@@ -1,0 +1,449 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CodeAtlas · Compiler studio</title>
+<style>
+*{box-sizing:border-box}body{background:#11131b;color:#e5e7f7;font:15px system-ui;margin:0}main{margin:auto;width:min(1220px,94%);padding:20px 0}.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between}
+h1{font-size:24px;letter-spacing:-1px}b{color:#b3a3ff}p,small,label{color:#acb2cd}section{min-width:0;background:#1b1f2d;border:1px solid #353b53;padding:16px;border-radius:14px}button,select{background:#272d41;color:inherit;border:1px solid #48516a;border-radius:8px;padding:10px 14px;cursor:pointer;font:inherit}button:hover{border-color:#a893fb}#run{background:#b6a6ff;color:#171729;font-weight:bold}.grid{display:grid;grid-template-columns:1.1fr 1fr;gap:14px;margin:18px 0}
+textarea,pre,#view{background:#0f121c;color:#9aecd6;font:15px/1.7 monospace;white-space:pre;overflow:auto;padding:12px;border-radius:9px;border:none;width:100%}textarea,#view{height:365px;margin:14px 0}pre{min-height:80px;max-height:180px}textarea{resize:vertical;tab-size:2}#view div{padding:0 6px}#view .now{background:#45397a;color:white}#info{color:#c6b6ff}#error{color:#ff9a93;white-space:pre-wrap}code{color:#c3b4ff} @media(max-width:760px){.grid{grid-template-columns:1fr}textarea,#view{height:260px}button,select{padding:8px;font-size:14px}}
+#metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:20px}
+#metrics section{padding:14px;background:linear-gradient(110deg,#20263a,#191e2b)}
+#metrics b{display:block;color:#98edd7;font:600 22px/1.5 monospace}
+#metrics small{display:block;font-size:11px;letter-spacing:1.2px;text-transform:uppercase}
+#view .trace{background:linear-gradient(90deg,#20413f var(--bar),transparent var(--bar))}
+#view .trace.now{background:#45397a}
+#view .cold{color:#ffbe83}
+#view .heading{color:#a2a9cb;font-size:13px;margin-bottom:8px}
+#edges{display:flex;gap:3px;flex-wrap:wrap;margin:14px 0 8px}
+#edges i{width:16px;height:8px;flex:1 0 8px;max-width:32px;border-radius:2px;background:#434963}
+#edges i.hit{background:#84dfc7}
+#info{font:14px/1.7 monospace;overflow-wrap:anywhere}button:disabled{opacity:.45}
+#view,textarea,pre{scrollbar-color:#454d69 #141826}
+@media(max-width:600px){#metrics{gap:6px}#metrics section{padding:10px}#metrics small{font-size:10px;letter-spacing:.3px}#metrics b{font-size:17px}.grid{grid-template-columns:minmax(0,1fr)}}
+</style><main><div class="row"><h1><b>⟨/⟩</b> CodeAtlas</h1><small>COMPILER STUDIO &nbsp; / &nbsp; ATLAS 1.1</small></div>
+<div class="row"><select id="example" aria-label="Example"></select><label><input id="opt" type="checkbox" checked> Fold constants</label><button id="compile">Compile</button><button id="back" disabled>Back</button><button id="step">Step →</button><button id="run">▶ Run</button></div>
+<div id="metrics"><section><small>Max stack</small><b id="depth">-</b></section><section><small>Edges taken</small><b id="coverage">-</b></section><section><small>Executed</small><b id="steps">-</b></section></div>
+<div class="grid"><section><div class="row"><strong>Source</strong><button id="save">Save .atlas</button></div><textarea id="src" spellcheck="false" aria-label="Atlas program"></textarea><strong>Console</strong><pre id="output"></pre><div id="error" role="alert"></div></section>
+<section><div class="row"><strong>Inspector</strong><select id="mode" aria-label="Compiler phase"><option>Bytecode</option><option>Execution map</option><option>Syntax tree</option><option>Tokens</option></select></div><div id="view"></div><strong>Virtual machine</strong><pre id="state"></pre></section></div><div id="edges" aria-label="Control flow edges"></div><div id="info"></div>
+<p>Back undoes one instruction, including output and branch counts. The execution map shows stack types before each instruction (I for integer, B for boolean). Teal bars show relative visit counts. Amber rows have not run. The highlighted line runs next. Run finishes the program. Compile resets the machine. Try turning off constant folding to compare bytecode.</p>
+<details><summary>Language reference</summary><p>Declare <code>let x: int = 3;</code> or <code>let flag: bool = true;</code>. Use <code>if (flag) { print x; } else { print 0; }</code> and <code>while (x &gt; 0) { x = x - 1; }</code>. Arithmetic uses safe integers with division toward zero. Comments begin with //.</p></details></main>
+<script>"use strict";
+const Atlas=(()=>{
+function lex(source){
+  const tokens=[]
+  if(source.length>50000)throw Error("Source exceeds 50,000 characters")
+  const pattern=/\s+|\/\/[^\n]*|[a-zA-Z_]\w*|\d+|==|!=|<=|>=|[+\-*/%<>=!(){};:]/y
+  let pos=0,line=1,col=1
+  while(pos<source.length){
+    pattern.lastIndex=pos
+    const match=pattern.exec(source)
+    if(!match)throw Error(line+":"+col+" Unexpected character "+source[pos])
+    const value=match[0]
+    if(!/^\s|^\/\//.test(value))tokens.push({value,line,col})
+    for(const c of value){if(c==="\n"){line++;col=1}else col++}
+    pos+=value.length
+  }
+  tokens.push({value:"<end>",line,col})
+  return tokens
+}
+const prec={"==":1,"!=":1,"<":2,">":2,"<=":2,">=":2,"+":3,"-":3,"*":4,"/":4,"%":4}
+const reserved=["if","else","while","print","let","true","false","int","bool"]
+function fail(t,msg){throw Error(t.line+":"+t.col+" "+msg)}
+function parse(tokens){
+  let cursor=0
+  const peek=()=>tokens[cursor], at=s=>peek().value===s
+  function take(s){
+    const token=peek()
+    if(s!==undefined&&!at(s))fail(token,"Expected "+s+", got "+token.value)
+    if(at("<end>"))fail(token,"Unexpected end of program")
+    cursor++
+    return token
+  }
+  function name(){
+    const t=take()
+    if(!/^[a-zA-Z_]/.test(t.value)||reserved.includes(t.value))fail(t,"Expected identifier")
+    return t
+  }
+  function expr(min=1){
+    const token=peek(),op=token.value
+    let left
+    if(at("(")){take();left=expr();take(")")}
+    else if(at("-")||at("!")){take();left={kind:"unary",op,token,arg:expr(5)}}
+    else if(/^\d+$/.test(op)||at("true")||at("false")){
+      take()
+      const value=/^\d+$/.test(op)?Number(op):op==="true"
+      if(typeof value==="number"&&!Number.isSafeInteger(value))fail(token,"Integer overflow")
+      left={kind:"literal",value,token}
+    }else left={kind:"variable",token:name()}
+    while(Object.hasOwn(prec,peek().value)&&prec[peek().value]>=min){
+      const token=take(),op=token.value
+      left={kind:"binary",token,op,left,right:expr(prec[op]+1)}
+    }
+    return left
+  }
+  function block(){
+    take("{")
+    const list=[]
+    while(!at("}"))list.push(statement())
+    take("}")
+    return list
+  }
+  function statement(){
+    const token=peek(),kind=token.value
+    if(at("if")||at("while")){
+      take();take("(");const test=expr();take(")")
+      const body=block()
+      let other=[]
+      if(kind==="if"&&at("else")){take();other=block()}
+      return {kind,token,test,body,other}
+    }
+    if(at("print")){
+      take();const value=expr();take(";")
+      return {kind,token,value}
+    }
+    let type=null
+    if(at("let"))take()
+    const id=name()
+    if(kind==="let"){
+      take(":")
+      if(!at("int")&&!at("bool"))fail(peek(),"Expected int or bool")
+      type=take().value
+    }
+    take("=");const value=expr();take(";")
+    return {kind:type?"let":"assign",id,type,value,token}
+  }
+  const ast=[]
+  while(!at("<end>"))ast.push(statement())
+  return ast
+}
+function calculate(op,a,b,t){
+  if((op==="/"||op==="%")&&b===0)fail(t,"Division by zero")
+  const value=({"+":()=>a+b,"-":()=>a-b,"*":()=>a*b,"/":()=>Math.trunc(a/b),
+    "%":()=>a%b,"<":()=>a<b,">":()=>a>b,"<=":()=>a<=b,">=":()=>a>=b,
+    "==":()=>a===b,"!=":()=>a!==b,neg:()=>-a,"!":()=>!a})[op]()
+  if(typeof value==="number"&&!Number.isSafeInteger(value))fail(t,"Integer overflow")
+  return value
+}
+function compile(source,optimize=true){
+  const tokens=lex(source),ast=parse(tokens)
+  const scopes=[],names=[],types=[],code=[]
+  let folds=0
+  function lookup(t){
+    for(let i=scopes.length-1;i>=0;i--)if(scopes[i].has(t.value))return scopes[i].get(t.value)
+    fail(t,"Unknown variable "+t.value)
+  }
+  function emit(op,arg,t){code.push({op,arg,line:t.line,col:t.col});return code.length-1}
+  function expression(e){
+    const start=code.length,t=e.token
+    if(e.kind==="literal"){
+      emit("PUSH",e.value,t)
+      return {type:typeof e.value==="boolean"?"bool":"int",value:e.value}
+    }
+    if(e.kind==="variable"){
+      const entry=lookup(t);emit("LOAD",entry.slot,t)
+      return {type:entry.type}
+    }
+    const unary=e.kind==="unary",op=unary&&e.op==="-"?"neg":e.op
+    const a=expression(unary?e.arg:e.left),b=unary?null:expression(e.right)
+    const wanted=op==="!"?"bool":op==="=="||op==="!="?a.type:"int"
+    if(a.type!==wanted||(b&&b.type!==wanted))fail(t,"Invalid operands for "+op)
+    const type=["!","<",">","<=",">=","==","!="].includes(op)?"bool":"int"
+    if(optimize&&a.value!==undefined&&(!b||b.value!==undefined)){
+      // Keep failing operations in bytecode so unreachable branches stay harmless.
+      let value
+      try{value=calculate(op,a.value,b?.value,t)}catch{}
+      if(value!==undefined){
+        code.length=start;emit("PUSH",value,t);folds++
+        return {type,value}
+      }
+    }
+    emit(unary?"UNARY":"BINARY",op,t)
+    return {type}
+  }
+  function statements(list){
+    const locals=new Map()
+    scopes.push(locals)
+    for(const s of list){
+      const t=s.token
+      if(s.kind==="if"||s.kind==="while"){
+        const top=code.length
+        if(expression(s.test).type!=="bool")fail(t,"Condition must be bool")
+        const branch=emit("JZ",null,t)
+        statements(s.body)
+        if(s.kind==="while")emit("JMP",top,t)
+        if(s.other.length){
+          const end=emit("JMP",null,t)
+          code[branch].arg=code.length
+          statements(s.other)
+          code[end].arg=code.length
+        }else code[branch].arg=code.length
+        continue
+      }
+      const result=expression(s.value)
+      if(s.kind==="print"){emit("PRINT",null,t);continue}
+      let entry
+      if(s.kind==="let"){
+        if(locals.has(s.id.value))fail(s.id,"Duplicate declaration")
+        entry={type:s.type,slot:names.length}
+        names.push(s.id.value);types.push(s.type);locals.set(s.id.value,entry)
+      }else entry=lookup(s.id)
+      if(result.type!==entry.type)fail(t,"Expected "+entry.type+", got "+result.type)
+      emit("STORE",entry.slot,t)
+    }
+    scopes.pop()
+  }
+  statements(ast)
+  emit("HALT",null,tokens.at(-1))
+  return {tokens,ast,code,names,types,folds}
+}
+class VM{
+  constructor(program,limit=100000){
+    this.program=program;this.limit=limit;this.steps=0;this.ip=0
+    this.stack=[];this.locals=[];this.output=[];this.halted=false
+  }
+  step(){
+    if(this.halted)return
+    const ins=this.program.code[this.ip]
+    if(++this.steps>this.limit)fail(ins,"Instruction budget exceeded")
+    this.ip++
+    const s=this.stack,a=ins.arg
+    switch(ins.op){
+      case "PUSH":s.push(a);break
+      case "STORE":this.locals[a]=s.pop();break
+      case "LOAD":s.push(this.locals[a]);break
+      case "BINARY":{const b=s.pop();s.push(calculate(a,s.pop(),b,ins));break}
+      case "UNARY":s.push(calculate(a,s.pop(),undefined,ins));break
+      case "JZ":if(!s.pop())this.ip=a;break
+      case "JMP":this.ip=a;break
+      case "PRINT":if(this.output.length>=1000)fail(ins,"Output limit exceeded")
+        this.output.push(s.pop());break
+      case "HALT":this.halted=true;break
+      default:fail(ins,"Unknown instruction")
+    }
+  }
+  run(){while(!this.halted)this.step();return this.output}
+}
+return {lex,parse,compile,VM}
+})()
+if(typeof module!=="undefined")module.exports=Atlas
+
+;
+"use strict"
+const Inspector = (() => {
+  const Engine = typeof module === 'undefined' ? Atlas : require('./compiler')
+
+  // Stack signatures must agree at joins. A slot is readable only when
+  // assigned on every incoming path. BigInt stores one bit per slot.
+  function verify({code, names, types = []}) {
+    const states = new Map(), work = [], edges = new Set()
+    const slots = names.map((_, i) => types[i])
+    let maxStack = 0
+    function merge(i, stack, defined) {
+      if (!Number.isInteger(i) || i < 0 || i >= code.length) throw Error('invalid jump to '+i)
+      const old = states.get(i)
+      if (old) {
+        if (old.stack !== stack) throw Error('inconsistent stack at '+i)
+        defined &= old.defined
+        if (defined === old.defined) return
+      }
+      states.set(i, {stack, defined})
+      work.push(i)
+    }
+    merge(0, '', 0n)
+    while (work.length) {
+      const i = work.pop(), {op, arg} = code[i]
+      let {stack, defined} = states.get(i)
+      const fail = msg => { throw Error('instruction '+i+': '+msg) }
+      function pop(wanted) {
+        if (!stack.length) fail('stack underflow')
+        const type = stack.at(-1)
+        if (wanted && wanted !== type) fail('operand type mismatch')
+        stack = stack.slice(0,-1)
+        return type
+      }
+      switch (op) {
+        case 'PUSH':
+          if (typeof arg === 'boolean') stack += 'B'
+          else if (Number.isSafeInteger(arg)) stack += 'I'
+          else fail('invalid literal')
+          break
+        case 'STORE': case 'LOAD': {
+          if (!Number.isInteger(arg) || arg < 0 || arg >= names.length) fail('invalid local')
+          const bit = 1n << BigInt(arg)
+          if (op === 'STORE') {
+            const type = pop() === 'B' ? 'bool' : 'int'
+            if (slots[arg] !== undefined && slots[arg] !== type) fail('local type mismatch')
+            slots[arg] = type
+            defined |= bit
+          } else {
+            if (!(defined & bit)) fail('uninitialized local')
+            stack += slots[arg] === 'bool' ? 'B' : 'I'
+          }
+          break
+        }
+        case 'BINARY':
+          if (['==','!='].includes(arg)) { pop(pop()); stack += 'B' }
+          else {
+            if (!['+','-','*','/','%','<','>','<=','>='].includes(arg)) fail('unknown binary operator')
+            pop('I'); pop('I')
+            stack += ['<','>','<=','>='].includes(arg) ? 'B' : 'I'
+          }
+          break
+        case 'UNARY':
+          if (!['neg','!'].includes(arg)) fail('unknown unary operator')
+          if (!stack.length) fail('stack underflow')
+          if (stack.at(-1) !== (arg === 'neg' ? 'I' : 'B')) fail('operand type mismatch')
+          break
+        case 'PRINT': pop(); break
+        case 'JZ': pop('B'); break
+        case 'JMP': break
+        case 'HALT':
+          if (stack.length) fail('dirty stack')
+          continue
+        default: fail('unknown opcode')
+      }
+      maxStack = Math.max(maxStack, stack.length)
+      for (const dest of op === 'JZ' ? [i+1,arg] : op === 'JMP' ? [arg] : [i+1]) {
+        edges.add(i+' -> '+dest)
+        merge(dest,stack,defined)
+      }
+    }
+    return {maxStack, edges:[...edges], unreachable:code.flatMap((_,i)=>states.has(i)?[]:[i]),
+      instructions:code.map(({op,line},i)=>({i,line,op,stack:states.get(i)?.stack,
+        height:states.get(i)?.stack.length}))}
+  }
+
+  class Debugger extends Engine.VM {
+    constructor(program, limit=100000) {
+      super(program,limit)
+      this.report = verify(program)
+      this.visits = new Uint32Array(program.code.length)
+      this.taken = new Map()
+      this.history = []
+    }
+    step() {
+      if (this.halted) return
+      const {ip, stack, locals, output} = this
+      const {op,arg} = this.program.code[ip]
+      const consumed = op === 'BINARY' ? 2 : ['JZ','STORE','UNARY','PRINT'].includes(op) ? 1 : 0
+      const change = {ip, base:stack.length-consumed, args:stack.slice(stack.length-consumed),
+        output:output.length, size:locals.length, slot:op==='STORE'?arg:null, prior:locals[arg],
+        existed:Object.hasOwn(locals,arg)}
+      try { super.step() } catch (error) {
+        this.restore(change)
+        throw error
+      }
+      this.visits[ip]++
+      if (!this.halted) {
+        change.edge = ip+' -> '+this.ip
+        this.taken.set(change.edge,(this.taken.get(change.edge)||0)+1)
+      }
+      this.history.push(change)
+    }
+    restore(change) {
+      this.ip = change.ip
+      this.steps--
+      this.halted = false
+      this.stack.length = change.base
+      this.stack.push(...change.args)
+      this.output.length = change.output
+      if (change.slot !== null) {
+        if (change.existed) this.locals[change.slot] = change.prior
+        else delete this.locals[change.slot]
+        this.locals.length = change.size
+      }
+    }
+    back() {
+      const change = this.history.pop()
+      if (!change) return
+      this.restore(change)
+      this.visits[change.ip]--
+      if (change.edge) {
+        const count = this.taken.get(change.edge)
+        if (count === 1) this.taken.delete(change.edge)
+        else this.taken.set(change.edge,count-1)
+      }
+    }
+    coverage() {
+      const missing = this.report.edges.filter(edge=>!this.taken.has(edge))
+      return {visited:this.taken.size, possible:this.report.edges.length, missing}
+    }
+  }
+  return {verify, Debugger}
+})()
+if (typeof module !== 'undefined') module.exports = Inspector
+</script><script>
+const $=id=>document.getElementById(id)
+const examples={'Factorial':"let n: int = 6;\nlet product: int = 1;\nwhile (n > 1) {\n  product = product * n;\n  n = n - 1;\n}\nprint product;\n",'Branch coverage':'let x: int = 7;\nif (x > 5) {\n  print x;\n} else {\n  print 0;\n}', 'Constant folding':'let total: int = (3 + 7) * (8 - 4);\nprint total;\nprint total == 40;', 'Fibonacci':'let a: int = 0;\nlet b: int = 1;\nlet i: int = 0;\nwhile (i < 10) {\n  print a;\n  let next: int = a + b;\n  a = b;\n  b = next;\n  i = i + 1;\n}', 'Find the type error':'let score: int = 12;\nif (score) { print score; }'}
+for(const name of Object.keys(examples))$('example').add(new Option(name,name))
+let vm
+function draw(){
+ const p=vm.program,v=$('view')
+ v.replaceChildren()
+ const map=$('mode').value==='Execution map'
+ if(map||$('mode').value==='Bytecode'){
+  const peak=vm.visits.reduce((a,b)=>Math.max(a,b),1)
+  if(map){
+    const header=document.createElement('div')
+    header.className='heading'
+    header.textContent=' PC   OP        VISITS  STACK   NEXT (COUNT)'
+    v.append(header)
+  }
+  p.code.forEach((ins,i)=>{
+   const line=document.createElement('div')
+   line.textContent=String(i).padStart(3,'0')+'  '+ins.op.padEnd(8)+(ins.arg??'')+'   · L'+ins.line
+   if(map){
+    const hits=vm.visits[i]
+    const next=ins.op==='JZ'?[...new Set([i+1,ins.arg])]:ins.op==='JMP'?[ins.arg]:ins.op==='HALT'?[]:[i+1]
+    const targets=next.map(n=>n+' ('+(vm.taken.get(i+' -> '+n)||0)+')')
+    line.className='trace'+(hits?'':' cold')
+    line.style.setProperty('--bar',(100*hits/peak)+'%')
+    line.textContent=String(i).padStart(3,'0')+'  '+ins.op.padEnd(9)+String(hits).padEnd(8)+(vm.report.instructions[i].stack||'-').padEnd(8)+targets.join(' / ')
+   }
+   if(i===vm.ip)line.classList.add('now')
+   v.append(line)
+  })
+  const active=v.querySelector('.now')
+  if(active)v.scrollTop=active.offsetTop-v.firstChild.offsetTop-v.clientHeight/2
+ }else v.textContent=JSON.stringify($('mode').value==='Tokens'?p.tokens:p.ast,null,2)
+ $('output').textContent=vm.output.join('\n')||'No output yet'
+ $('state').textContent='IP '+vm.ip+'   Stack ['+vm.stack.join(', ')+']\n'+p.names.map((n,i)=>n+'#'+i+' = '+(vm.locals[i]??'—')).join('   ')
+ $('back').disabled=!vm.steps
+ $('depth').textContent=vm.report.maxStack
+ $('steps').textContent=vm.steps
+ $('coverage').textContent=vm.taken.size+' / '+vm.report.edges.length
+ $('edges').replaceChildren()
+ for(const edge of vm.report.edges){
+  const cell=document.createElement('i')
+  cell.title=edge+' ('+(vm.taken.get(edge)||0)+' traversals)'
+  if(vm.taken.has(edge))cell.className='hit'
+  $('edges').append(cell)
+ }
+ $('info').textContent=p.code.length+' instructions · '+p.folds+' folds · '+vm.steps+' executed · '+(vm.halted?'Halted':'Ready')
+}
+function reset(){
+ vm=null
+ $('back').disabled=true
+ $('edges').replaceChildren()
+ for(const id of ['depth','steps','coverage'])$(id).textContent='-'
+ for(const id of ['output','state','error','info','view'])$(id).textContent=''
+}
+function action(kind){
+ try{
+  $('error').textContent=''
+  if(kind==='back'){vm.back();draw();return}
+  if(kind==='compile'||!vm||vm.halted){reset();vm=new Inspector.Debugger(Atlas.compile($('src').value,$('opt').checked))}
+  if(kind==='run')vm.run()
+  if(kind==='step')vm.step()
+  draw()
+ }catch(e){if(vm)draw();else reset();$('error').textContent=e.message}
+}
+for(const id of ['compile','run','step','back'])$(id).onclick=()=>action(id)
+$('example').onchange=()=>{$('src').value=examples[$('example').value];action('compile')}
+$('opt').onchange=()=>action('compile')
+$('mode').onchange=()=>vm?draw():action('compile')
+$('src').oninput=reset
+$('save').onclick=()=>{
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([$('src').value],{type:'text/plain'}));a.download='program.atlas';a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+$('example').onchange()
+</script></html>

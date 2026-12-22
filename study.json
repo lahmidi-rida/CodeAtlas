@@ -1,0 +1,352 @@
+[
+  {
+    "optimized": true,
+    "steps": 76,
+    "coverage": {
+      "visited": 20,
+      "possible": 20,
+      "missing": []
+    },
+    "maxStack": 2,
+    "edges": [
+      "0 -> 1",
+      "1 -> 2",
+      "2 -> 3",
+      "3 -> 4",
+      "4 -> 5",
+      "5 -> 6",
+      "6 -> 7",
+      "7 -> 8",
+      "7 -> 17",
+      "17 -> 18",
+      "18 -> 19",
+      "8 -> 9",
+      "9 -> 10",
+      "10 -> 11",
+      "11 -> 12",
+      "12 -> 13",
+      "13 -> 14",
+      "14 -> 15",
+      "15 -> 16",
+      "16 -> 4"
+    ],
+    "unreachable": [],
+    "instructions": [
+      {
+        "i": 0,
+        "line": 1,
+        "op": "PUSH",
+        "stack": "",
+        "height": 0
+      },
+      {
+        "i": 1,
+        "line": 1,
+        "op": "STORE",
+        "stack": "I",
+        "height": 1
+      },
+      {
+        "i": 2,
+        "line": 2,
+        "op": "PUSH",
+        "stack": "",
+        "height": 0
+      },
+      {
+        "i": 3,
+        "line": 2,
+        "op": "STORE",
+        "stack": "I",
+        "height": 1
+      },
+      {
+        "i": 4,
+        "line": 3,
+        "op": "LOAD",
+        "stack": "",
+        "height": 0
+      },
+      {
+        "i": 5,
+        "line": 3,
+        "op": "PUSH",
+        "stack": "I",
+        "height": 1
+      },
+      {
+        "i": 6,
+        "line": 3,
+        "op": "BINARY",
+        "stack": "II",
+        "height": 2
+      },
+      {
+        "i": 7,
+        "line": 3,
+        "op": "JZ",
+        "stack": "B",
+        "height": 1
+      },
+      {
+        "i": 8,
+        "line": 4,
+        "op": "LOAD",
+        "stack": "",
+        "height": 0
+      },
+      {
+        "i": 9,
+        "line": 4,
+        "op": "LOAD",
+        "stack": "I",
+        "height": 1
+      },
+      {
+        "i": 10,
+        "line": 4,
+        "op": "BINARY",
+        "stack": "II",
+        "height": 2
+      },
+      {
+        "i": 11,
+        "line": 4,
+        "op": "STORE",
+        "stack": "I",
+        "height": 1
+      },
+      {
+        "i": 12,
+        "line": 5,
+        "op": "LOAD",
+        "stack": "",
+        "height": 0
+      },
+      {
+        "i": 13,
+        "line": 5,
+        "op": "PUSH",
+        "stack": "I",
+        "height": 1
+      },
+      {
+        "i": 14,
+        "line": 5,
+        "op": "BINARY",
+        "stack": "II",
+        "height": 2
+      },
+      {
+        "i": 15,
+        "line": 5,
+        "op": "STORE",
+        "stack": "I",
+        "height": 1
+      },
+      {
+        "i": 16,
+        "line": 3,
+        "op": "JMP",
+        "stack": "",
+        "height": 0
+      },
+      {
+        "i": 17,
+        "line": 7,
+        "op": "LOAD",
+        "stack": "",
+        "height": 0
+      },
+      {
+        "i": 18,
+        "line": 7,
+        "op": "PRINT",
+        "stack": "I",
+        "height": 1
+      },
+      {
+        "i": 19,
+        "line": 8,
+        "op": "HALT",
+        "stack": "",
+        "height": 0
+      }
+    ]
+  },
+  {
+    "optimized": false,
+    "steps": 76,
+    "coverage": {
+      "visited": 20,
+      "possible": 20,
+      "missing": []
+    },
+    "maxStack": 2,
+    "edges": [
+      "0 -> 1",
+      "1 -> 2",
+      "2 -> 3",
+      "3 -> 4",
+      "4 -> 5",
+      "5 -> 6",
+      "6 -> 7",
+      "7 -> 8",
+      "7 -> 17",
+      "17 -> 18",
+      "18 -> 19",
+      "8 -> 9",
+      "9 -> 10",
+      "10 -> 11",
+      "11 -> 12",
+      "12 -> 13",
+      "13 -> 14",
+      "14 -> 15",
+      "15 -> 16",
+      "16 -> 4"
+    ],
+    "unreachable": [],
+    "instructions": [
+      {
+        "i": 0,
+        "line": 1,
+        "op": "PUSH",
+        "stack": "",
+        "height": 0
+      },
+      {
+        "i": 1,
+        "line": 1,
+        "op": "STORE",
+        "stack": "I",
+        "height": 1
+      },
+      {
+        "i": 2,
+        "line": 2,
+        "op": "PUSH",
+        "stack": "",
+        "height": 0
+      },
+      {
+        "i": 3,
+        "line": 2,
+        "op": "STORE",
+        "stack": "I",
+        "height": 1
+      },
+      {
+        "i": 4,
+        "line": 3,
+        "op": "LOAD",
+        "stack": "",
+        "height": 0
+      },
+      {
+        "i": 5,
+        "line": 3,
+        "op": "PUSH",
+        "stack": "I",
+        "height": 1
+      },
+      {
+        "i": 6,
+        "line": 3,
+        "op": "BINARY",
+        "stack": "II",
+        "height": 2
+      },
+      {
+        "i": 7,
+        "line": 3,
+        "op": "JZ",
+        "stack": "B",
+        "height": 1
+      },
+      {
+        "i": 8,
+        "line": 4,
+        "op": "LOAD",
+        "stack": "",
+        "height": 0
+      },
+      {
+        "i": 9,
+        "line": 4,
+        "op": "LOAD",
+        "stack": "I",
+        "height": 1
+      },
+      {
+        "i": 10,
+        "line": 4,
+        "op": "BINARY",
+        "stack": "II",
+        "height": 2
+      },
+      {
+        "i": 11,
+        "line": 4,
+        "op": "STORE",
+        "stack": "I",
+        "height": 1
+      },
+      {
+        "i": 12,
+        "line": 5,
+        "op": "LOAD",
+        "stack": "",
+        "height": 0
+      },
+      {
+        "i": 13,
+        "line": 5,
+        "op": "PUSH",
+        "stack": "I",
+        "height": 1
+      },
+      {
+        "i": 14,
+        "line": 5,
+        "op": "BINARY",
+        "stack": "II",
+        "height": 2
+      },
+      {
+        "i": 15,
+        "line": 5,
+        "op": "STORE",
+        "stack": "I",
+        "height": 1
+      },
+      {
+        "i": 16,
+        "line": 3,
+        "op": "JMP",
+        "stack": "",
+        "height": 0
+      },
+      {
+        "i": 17,
+        "line": 7,
+        "op": "LOAD",
+        "stack": "",
+        "height": 0
+      },
+      {
+        "i": 18,
+        "line": 7,
+        "op": "PRINT",
+        "stack": "I",
+        "height": 1
+      },
+      {
+        "i": 19,
+        "line": 8,
+        "op": "HALT",
+        "stack": "",
+        "height": 0
+      }
+    ]
+  }
+]

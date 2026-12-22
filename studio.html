@@ -1,0 +1,104 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CodeAtlas · Compiler studio</title>
+<style>
+*{box-sizing:border-box}body{background:#11131b;color:#e5e7f7;font:15px system-ui;margin:0}main{margin:auto;width:min(1220px,94%);padding:20px 0}.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between}
+h1{font-size:24px;letter-spacing:-1px}b{color:#b3a3ff}p,small,label{color:#acb2cd}section{min-width:0;background:#1b1f2d;border:1px solid #353b53;padding:16px;border-radius:14px}button,select{background:#272d41;color:inherit;border:1px solid #48516a;border-radius:8px;padding:10px 14px;cursor:pointer;font:inherit}button:hover{border-color:#a893fb}#run{background:#b6a6ff;color:#171729;font-weight:bold}.grid{display:grid;grid-template-columns:1.1fr 1fr;gap:14px;margin:18px 0}
+textarea,pre,#view{background:#0f121c;color:#9aecd6;font:15px/1.7 monospace;white-space:pre;overflow:auto;padding:12px;border-radius:9px;border:none;width:100%}textarea,#view{height:365px;margin:14px 0}pre{min-height:80px;max-height:180px}textarea{resize:vertical;tab-size:2}#view div{padding:0 6px}#view .now{background:#45397a;color:white}#info{color:#c6b6ff}#error{color:#ff9a93;white-space:pre-wrap}code{color:#c3b4ff} @media(max-width:760px){.grid{grid-template-columns:1fr}textarea,#view{height:260px}button,select{padding:8px;font-size:14px}}
+#metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:20px}
+#metrics section{padding:14px;background:linear-gradient(110deg,#20263a,#191e2b)}
+#metrics b{display:block;color:#98edd7;font:600 22px/1.5 monospace}
+#metrics small{display:block;font-size:11px;letter-spacing:1.2px;text-transform:uppercase}
+#view .trace{background:linear-gradient(90deg,#20413f var(--bar),transparent var(--bar))}
+#view .trace.now{background:#45397a}
+#view .cold{color:#ffbe83}
+#view .heading{color:#a2a9cb;font-size:13px;margin-bottom:8px}
+#edges{display:flex;gap:3px;flex-wrap:wrap;margin:14px 0 8px}
+#edges i{width:16px;height:8px;flex:1 0 8px;max-width:32px;border-radius:2px;background:#434963}
+#edges i.hit{background:#84dfc7}
+#info{font:14px/1.7 monospace;overflow-wrap:anywhere}button:disabled{opacity:.45}
+#view,textarea,pre{scrollbar-color:#454d69 #141826}
+@media(max-width:600px){#metrics{gap:6px}#metrics section{padding:10px}#metrics small{font-size:10px;letter-spacing:.3px}#metrics b{font-size:17px}.grid{grid-template-columns:minmax(0,1fr)}}
+</style><main><div class="row"><h1><b>⟨/⟩</b> CodeAtlas</h1><small>COMPILER STUDIO &nbsp; / &nbsp; ATLAS 1.1</small></div>
+<div class="row"><select id="example" aria-label="Example"></select><label><input id="opt" type="checkbox" checked> Fold constants</label><button id="compile">Compile</button><button id="back" disabled>Back</button><button id="step">Step →</button><button id="run">▶ Run</button></div>
+<div id="metrics"><section><small>Max stack</small><b id="depth">-</b></section><section><small>Edges taken</small><b id="coverage">-</b></section><section><small>Executed</small><b id="steps">-</b></section></div>
+<div class="grid"><section><div class="row"><strong>Source</strong><button id="save">Save .atlas</button></div><textarea id="src" spellcheck="false" aria-label="Atlas program"></textarea><strong>Console</strong><pre id="output"></pre><div id="error" role="alert"></div></section>
+<section><div class="row"><strong>Inspector</strong><select id="mode" aria-label="Compiler phase"><option>Bytecode</option><option>Execution map</option><option>Syntax tree</option><option>Tokens</option></select></div><div id="view"></div><strong>Virtual machine</strong><pre id="state"></pre></section></div><div id="edges" aria-label="Control flow edges"></div><div id="info"></div>
+<p>Back undoes one instruction, including output and branch counts. The execution map shows stack types before each instruction (I for integer, B for boolean). Teal bars show relative visit counts. Amber rows have not run. The highlighted line runs next. Run finishes the program. Compile resets the machine. Try turning off constant folding to compare bytecode.</p>
+<details><summary>Language reference</summary><p>Declare <code>let x: int = 3;</code> or <code>let flag: bool = true;</code>. Use <code>if (flag) { print x; } else { print 0; }</code> and <code>while (x &gt; 0) { x = x - 1; }</code>. Arithmetic uses safe integers with division toward zero. Comments begin with //.</p></details></main>
+<script>/*ENGINE*/</script><script>
+const $=id=>document.getElementById(id)
+const examples={'Factorial':/*EXAMPLE*/,'Branch coverage':'let x: int = 7;\nif (x > 5) {\n  print x;\n} else {\n  print 0;\n}', 'Constant folding':'let total: int = (3 + 7) * (8 - 4);\nprint total;\nprint total == 40;', 'Fibonacci':'let a: int = 0;\nlet b: int = 1;\nlet i: int = 0;\nwhile (i < 10) {\n  print a;\n  let next: int = a + b;\n  a = b;\n  b = next;\n  i = i + 1;\n}', 'Find the type error':'let score: int = 12;\nif (score) { print score; }'}
+for(const name of Object.keys(examples))$('example').add(new Option(name,name))
+let vm
+function draw(){
+ const p=vm.program,v=$('view')
+ v.replaceChildren()
+ const map=$('mode').value==='Execution map'
+ if(map||$('mode').value==='Bytecode'){
+  const peak=vm.visits.reduce((a,b)=>Math.max(a,b),1)
+  if(map){
+    const header=document.createElement('div')
+    header.className='heading'
+    header.textContent=' PC   OP        VISITS  STACK   NEXT (COUNT)'
+    v.append(header)
+  }
+  p.code.forEach((ins,i)=>{
+   const line=document.createElement('div')
+   line.textContent=String(i).padStart(3,'0')+'  '+ins.op.padEnd(8)+(ins.arg??'')+'   · L'+ins.line
+   if(map){
+    const hits=vm.visits[i]
+    const next=ins.op==='JZ'?[...new Set([i+1,ins.arg])]:ins.op==='JMP'?[ins.arg]:ins.op==='HALT'?[]:[i+1]
+    const targets=next.map(n=>n+' ('+(vm.taken.get(i+' -> '+n)||0)+')')
+    line.className='trace'+(hits?'':' cold')
+    line.style.setProperty('--bar',(100*hits/peak)+'%')
+    line.textContent=String(i).padStart(3,'0')+'  '+ins.op.padEnd(9)+String(hits).padEnd(8)+(vm.report.instructions[i].stack||'-').padEnd(8)+targets.join(' / ')
+   }
+   if(i===vm.ip)line.classList.add('now')
+   v.append(line)
+  })
+  const active=v.querySelector('.now')
+  if(active)v.scrollTop=active.offsetTop-v.firstChild.offsetTop-v.clientHeight/2
+ }else v.textContent=JSON.stringify($('mode').value==='Tokens'?p.tokens:p.ast,null,2)
+ $('output').textContent=vm.output.join('\n')||'No output yet'
+ $('state').textContent='IP '+vm.ip+'   Stack ['+vm.stack.join(', ')+']\n'+p.names.map((n,i)=>n+'#'+i+' = '+(vm.locals[i]??'—')).join('   ')
+ $('back').disabled=!vm.steps
+ $('depth').textContent=vm.report.maxStack
+ $('steps').textContent=vm.steps
+ $('coverage').textContent=vm.taken.size+' / '+vm.report.edges.length
+ $('edges').replaceChildren()
+ for(const edge of vm.report.edges){
+  const cell=document.createElement('i')
+  cell.title=edge+' ('+(vm.taken.get(edge)||0)+' traversals)'
+  if(vm.taken.has(edge))cell.className='hit'
+  $('edges').append(cell)
+ }
+ $('info').textContent=p.code.length+' instructions · '+p.folds+' folds · '+vm.steps+' executed · '+(vm.halted?'Halted':'Ready')
+}
+function reset(){
+ vm=null
+ $('back').disabled=true
+ $('edges').replaceChildren()
+ for(const id of ['depth','steps','coverage'])$(id).textContent='-'
+ for(const id of ['output','state','error','info','view'])$(id).textContent=''
+}
+function action(kind){
+ try{
+  $('error').textContent=''
+  if(kind==='back'){vm.back();draw();return}
+  if(kind==='compile'||!vm||vm.halted){reset();vm=new Inspector.Debugger(Atlas.compile($('src').value,$('opt').checked))}
+  if(kind==='run')vm.run()
+  if(kind==='step')vm.step()
+  draw()
+ }catch(e){if(vm)draw();else reset();$('error').textContent=e.message}
+}
+for(const id of ['compile','run','step','back'])$(id).onclick=()=>action(id)
+$('example').onchange=()=>{$('src').value=examples[$('example').value];action('compile')}
+$('opt').onchange=()=>action('compile')
+$('mode').onchange=()=>vm?draw():action('compile')
+$('src').oninput=reset
+$('save').onclick=()=>{
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([$('src').value],{type:'text/plain'}));a.download='program.atlas';a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+$('example').onchange()
+</script></html>

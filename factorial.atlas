@@ -1,0 +1,7 @@
+let n: int = 6;
+let product: int = 1;
+while (n > 1) {
+  product = product * n;
+  n = n - 1;
+}
+print product;

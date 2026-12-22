@@ -1,0 +1,21 @@
+const {compile,VM}=require('./compiler'),assert=require('node:assert/strict')
+const run=(src,opt=true)=>new VM(compile(src,opt)).run()
+const src=require('node:fs').readFileSync('factorial.atlas','utf8')
+assert.deepEqual(run(src),[720])
+assert.deepEqual(run('print 2+3*5; print -7/2; print 8%3;'),[17,-3,2])
+assert.deepEqual(run('let b:bool = !false; if(b){print true;}else{print 1/0;}'),[true])
+assert.deepEqual(run('let x:int=1;if(false){print 3;}else{let x:int=4;print x;}print x;'),[4,1])
+assert.throws(()=>run('print x;'),/Unknown/)
+assert.throws(()=>run('let x:int=false;'),/Expected int/)
+assert.throws(()=>run('if(2){}'),/Condition/)
+assert.throws(()=>run('print 1/0;'),/zero/)
+assert.throws(()=>run('let a:int=1;let a:int=3;'),/Duplicate/)
+assert.throws(()=>run('print 3'),/Expected/)
+assert.throws(()=>run('print 9007199254740991+1;'),/overflow/)
+assert.throws(()=>run('while(true){}'),/budget/)
+assert.equal(compile('print (3+7)*4;').folds,2)
+for(let i=1;i<=200;i++){
+ const code='let a:int='+i+'; print (2+3*5)*a%7; print a<=(4*3);'
+ assert.deepEqual(run(code),run(code,false))
+}
+console.log('Compiler checks and 200 optimizer comparisons passed')
