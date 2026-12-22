@@ -1,0 +1,23 @@
+name: Compiler and debugger checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - run: node test.js && node test_debug.js
+      - run: node study.js > study.json && node build.js && git diff --exit-code -- index.html study.json
+      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      - run: node preview.js
+      - uses: actions/upload-artifact@v6
+        with:
+          name: debugger-previews
+          path: |
+            factorial.png
+            branch-mobile.png
